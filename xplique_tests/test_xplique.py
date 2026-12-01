@@ -1,11 +1,11 @@
 """Test rapide : est-ce que Xplique fonctionne sur cette machine ?
 
-Usage :   python test_xplique.py                       (Imagenette, camions poubelles)
-          python test_xplique.py --classe church        (autre classe d'Imagenette)
-          python test_xplique.py --images dossier       (vos propres images)
+Usage :   python xplique_tests/test_xplique.py                       (Imagenette, camions poubelles)
+          python xplique_tests/test_xplique.py --classe church        (autre classe d'Imagenette)
+          python xplique_tests/test_xplique.py --images dossier       (vos propres images)
 
 Modèle testé : ResNet-50 pré-entraîné sur ImageNet (pas besoin d'entraîner).
-Résultats dans le dossier resultats_xplique/ : rapport.txt et des figures.
+Résultats dans le dossier results/xplique/ : rapport.txt et des figures.
 """
 import argparse
 import sys
@@ -23,7 +23,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 from PIL import Image
 
-SORTIE = Path("resultats_xplique")
+RACINE = Path(__file__).resolve().parent.parent
+DATA = RACINE / "data"
+SORTIE = RACINE / "results" / "xplique"
 RAPPORT = []
 MOYENNES_BGR = np.array([103.939, 116.779, 123.68])  # prétraitement ResNet-50 Keras
 
@@ -44,25 +46,17 @@ CLASSES = {
 
 
 def images_imagenette(classe, nombre):
-    """Télécharge Imagenette (une seule fois) et extrait les images d'une classe."""
-    archive = Path("imagenette2-160.tgz")
-    if not archive.exists():
+    """Télécharge Imagenette dans data/ (une seule fois) et renvoie les images d'une classe."""
+    dossier = DATA / "imagenette2-160" / "val" / CLASSES[classe][0]
+    if not dossier.is_dir():
         print("Téléchargement d'Imagenette (une centaine de Mo)...", flush=True)
-        partiel = Path("imagenette.part")
-        urllib.request.urlretrieve(URL_IMAGENETTE, partiel)
-        partiel.replace(archive)
-    wnid = CLASSES[classe][0]
-    dossier = Path("donnees_imagenette") / classe
-    dossier.mkdir(parents=True, exist_ok=True)
-    chemins = []
-    with tarfile.open(archive) as tar:
-        membres = [m for m in tar.getmembers()
-                   if m.isfile() and f"/val/{wnid}/" in m.name]
-        for m in membres[:nombre]:
-            chemin = dossier / Path(m.name).name
-            chemin.write_bytes(tar.extractfile(m).read())
-            chemins.append(chemin)
-    return chemins
+        DATA.mkdir(exist_ok=True)
+        archive = DATA / "imagenette2-160.tgz"
+        urllib.request.urlretrieve(URL_IMAGENETTE, archive)
+        with tarfile.open(archive) as tar:
+            tar.extractall(DATA, filter="data")
+        archive.unlink()
+    return sorted(dossier.glob("*.JPEG"))[:nombre]
 
 
 def noter(ligne):
@@ -111,7 +105,7 @@ def main():
     parser.add_argument("--nombre", type=int, default=40, help="nombre d'images")
     args = parser.parse_args()
 
-    SORTIE.mkdir(exist_ok=True)
+    SORTIE.mkdir(parents=True, exist_ok=True)
     (SORTIE / "erreurs.txt").unlink(missing_ok=True)
 
     noter(f"Python {sys.version.split()[0]}")
