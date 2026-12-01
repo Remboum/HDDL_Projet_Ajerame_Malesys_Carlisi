@@ -1,5 +1,7 @@
 # Can synthetic images improve a classifier?
 
+# Xplique Library
+
 ### Résumé du plan
 
 * **Dataset de référence :** Déterminer le nombre minimal $N$ d'images réelles nécessaire pour atteindre une accuracy cible de référence (80% en binaire, 50% en $p$ classes) évaluée uniquement sur des données réelles.
