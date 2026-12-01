@@ -1,6 +1,6 @@
 """Essai : garbage truck vs gas pump sur Imagenette, entraîné depuis zéro.
 
-    .venv/bin/python -m experiments.essai_classifier     (depuis la racine du repo)
+    .venv/bin/python experiments/essai_classifier.py
 """
 from pathlib import Path
 

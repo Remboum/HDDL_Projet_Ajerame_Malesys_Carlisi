@@ -21,12 +21,14 @@ results/               figures, rapports (non versionné)
 
 ### Installation et utilisation
 
-Toutes les commandes se lancent depuis la racine du repo.
+`setup_mac_linux.sh` installe aussi le package `hddl` en mode éditable (`pip install -e .`) :
+on peut donc lancer les scripts directement (bouton ▶ de VS Code) depuis n'importe quel dossier.
+Si votre `.venv` existait déjà : `.venv/bin/python -m pip install -e .` une fois.
 
 ```bash
 ./setup_mac_linux.sh                                  # crée .venv, installe tout, teste Xplique
 .venv/bin/python -m hddl.imagenette                   # télécharge Imagenette dans data/
-.venv/bin/python -m experiments.essai_classifier      # entraîne garbage truck vs gas pump
+.venv/bin/python experiments/essai_classifier.py     # entraîne garbage truck vs gas pump
 ```
 
 Convention du classifieur : les images sont des tenseurs dans [0, 1] et la normalisation

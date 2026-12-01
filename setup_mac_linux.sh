@@ -12,6 +12,7 @@ echo "=== 2/4 Python 3.11 et environnement .venv ==="
 
 echo "=== 3/4 PyTorch, TensorFlow 2.15 et Xplique (plusieurs minutes) ==="
 .venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install -e .   # rend le package hddl importable partout
 
 echo "=== 4/4 Vérification des imports ==="
 .venv/bin/python -c "import torch, torchvision, tensorflow as tf, xplique, xplique.attributions, xplique.metrics, xplique.concepts; print('TensorFlow', tf.__version__, '- Xplique importé correctement')"

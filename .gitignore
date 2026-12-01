@@ -5,3 +5,4 @@ runs/
 results/
 *.tgz
 *.part
+*.egg-info/
