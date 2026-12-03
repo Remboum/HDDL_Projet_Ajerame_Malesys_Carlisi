@@ -150,6 +150,8 @@ def train(model, train_loader, val_loader=None, epochs=5, lr=1e-3, device=DEVICE
     loss_fn = nn.CrossEntropyLoss()
     history, best_acc, best_state = [], -1.0, None
     start = 1
+    if checkpoint:
+        Path(checkpoint).parent.mkdir(parents=True, exist_ok=True)
     if checkpoint and Path(checkpoint).is_file():
         ckpt = torch.load(checkpoint, map_location="cpu")
         model.load_state_dict(ckpt["model"])
@@ -223,6 +225,7 @@ def balanced_accuracy(cm):
 # ---------- Sauvegarde ----------
 
 def save(model, path, classes, arch="resnet18"):
+    Path(path).parent.mkdir(parents=True, exist_ok=True)  # runs/ n'existe pas sur un clone neuf
     torch.save({"state_dict": model.state_dict(), "classes": list(classes), "arch": arch}, path)
 
 
