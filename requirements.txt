@@ -6,3 +6,4 @@ xplique
 numpy
 matplotlib
 pillow
+huggingface_hub

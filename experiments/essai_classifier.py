@@ -14,7 +14,7 @@ train_loader = clf.make_loader(ROOT / "train", CLASSES, shuffle=True)
 test_loader = clf.make_loader(ROOT / "val", CLASSES)
 print(len(train_loader.dataset), "images train,", len(test_loader.dataset), "images test")
 
-model = clf.train(clf.build_model(len(CLASSES)), train_loader, epochs=5)
+model, history = clf.train(clf.build_model(len(CLASSES)), train_loader, epochs=5)
 
 cm = clf.confusion_matrix(model, test_loader)
 print([imagenette.NAMES[c] for c in CLASSES])
