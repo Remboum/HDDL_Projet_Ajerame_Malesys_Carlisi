@@ -4,7 +4,11 @@ Projet 5A HDDL (N7) : Ajerame, Malesys, Carlisi.
 
 **La question :** si on ajoute des images synthétiques (rendus 3D) aux vraies photos d'entraînement, est-ce que le classifieur reconnaît mieux de **vraies** images ?
 
-**La réponse pour l'instant :** non, dans les conditions testées. Avec 300 vraies photos par classe, ni le mélange, ni le collage sur de vraies photos, ni le pré-entraînement ne font mieux que le réel seul. Il reste à voir ce qui se passe avec très peu de vraies photos (expérience en cours).
+**La réponse :** oui, mais seulement quand on a très peu de vraies photos, et le gain est petit. Avec 25 ou 50 vraies photos par classe, pré-entraîner sur le synthétique puis finir sur le réel fait gagner 2 à 4 points. À partir de 100, on ne voit plus de gain, et avec toutes les vraies photos le score baisse.
+
+![Le synthétique aide avec 25 ou 50 vraies photos par classe, plus à partir de 100](figures/courbe.png)
+
+À quoi ressemblent les images :
 
 ![Exemples d'images réelles, synthétiques, et synthétiques collées sur une vraie photo](figures/exemples.png)
 
@@ -61,7 +65,7 @@ Le plan de départ :
 | Référence avec 2 classes (80 %) | À faire |
 | Synthétique ajouté, 12 classes | Fait pour 2N, et pour tout le réel + tout le synthétique |
 | Concepts avec Xplique | Fait sur les 12 classes |
-| Peu de vraies photos (25, 50, 100) | **En cours** (`experiments/courbe.py`) |
+| Peu de vraies photos (25, 50, 100, 300) | Fait |
 | Balayage complet de 0 à 10N | À faire |
 | Data augmentation classique, ajout de réel | À faire |
 
@@ -175,15 +179,32 @@ Ce qu'on en tire :
 - **Des concepts proches ne suffisent pas.** `fonds` a le meilleur recouvrement et le pire score. Le recouvrement aide à comprendre le modèle, pas à prédire son score.
 - **Le synthétique aide au tout début.** Après une epoch sur le réel, `pre` est à environ 41 % en validation, contre 28 % pour `reel`, qui le rattrape ensuite.
 
-### 5.4 Question en cours : et avec très peu de vraies photos ?
+### 5.4 Et avec très peu de vraies photos ?
 
-L'avance de `pre` au départ suggère que le synthétique pourrait servir quand le réel manque. `experiments/courbe.py` compare `reel`, `blanc` et `pre` avec 25, 50, 100 et 300 vraies photos par classe, sur 3 seeds. **Les résultats seront ajoutés ici.**
+L'avance de `pre` au départ suggère que le synthétique pourrait servir quand le réel manque. On compare donc `reel`, `blanc` et `pre` avec 25, 50, 100 et 300 vraies photos par classe, sur 3 seeds. Les 600 images synthétiques par classe sont les mêmes pour toutes les tailles, et tous les modèles font le même nombre de pas d'entraînement sur le réel. C'est la figure en haut de ce README.
+
+| Vraies photos par classe | `reel` | `blanc` | `pre` | Écart `pre` − `reel`, seed par seed |
+|---:|---:|---:|---:|---|
+| 25 | 23,8 % | 26,5 % | **27,8 %** | +3,6 / +3,4 / +4,8 |
+| 50 | 30,4 % | 32,2 % | **32,9 %** | +4,0 / +0,7 / +2,8 |
+| 100 | 38,8 % | 39,4 % | 38,0 % | −2,0 / −2,4 / +2,0 |
+| 300 | 50,1 % | 48,0 % | 48,2 % | −2,3 / −5,3 / +1,8 |
+
+Ce qu'on en tire :
+
+- **Avec 25 et 50 vraies photos, `pre` gagne sur les 3 seeds.** `blanc` gagne aussi en moyenne, mais perd sur une seed à 50.
+- **À partir de 100, plus de gain clair :** le signe change d'une seed à l'autre.
+- **Les vraies photos valent beaucoup plus.** Passer de 25 à 50 vraies photos par classe rapporte 6,6 points. Ajouter 600 images synthétiques par classe en rapporte 4.
+- **Le gain dépend de la classe.** À 25 photos, `motorcycle` (+13 à +23 points), `horse` (+13 à +18) et `bicycle` (+4 à +14) progressent sur les 3 seeds, mais `aeroplane` recule (−7 à −12).
 
 ### 5.5 Les limites
 
 - Un seul type de modèle (ResNet-18) et une seule taille d'image (128 × 128).
 - 3 seeds, c'est peu : on ne commente que les écarts présents sur les trois.
 - Les collages sont imparfaits : restes d'ombre, quatre types de décors seulement, et des personnes sur certains fonds. On ne peut pas en conclure que changer le fond n'aide jamais.
+- On n'a pas comparé avec la data augmentation classique (retourner, recadrer les images). Elle est gratuite et donnerait peut-être autant de gain que le synthétique avec peu de photos.
+- À 25 photos, le modèle reste faible (moins de 30 %) : le synthétique aide, mais ne remplace pas le réel.
+- `pre` fait en plus des pas d'entraînement sur le synthétique : son calcul total est plus long que celui de `reel`.
 - La validation réelle est grande (8 307 images). Quelqu'un qui n'a que 25 photos par classe n'aurait pas ce luxe.
 - Le recouvrement est aussi élevé quand les images se ressemblent simplement plus : le modèle `reel`, qui n'a jamais vu de synthétique, atteint 0,90 pour le vélo sur les collages.
 
@@ -363,8 +384,8 @@ Toutes les commandes se lancent depuis la racine du repo.
 | `.venv/bin/python experiments/train_full.py` | Les deux modèles entraînés sur toutes les images (plusieurs heures) | 5.1 |
 | `.venv/bin/python experiments/fonds_reels.py` | `reel`, `blanc`, `fonds`, `pre` sur 3 seeds (environ 1 h 30) | 5.3 |
 | `.venv/bin/python experiments/analyse_fonds.py` | Le détail par classe de l'expérience précédente | 5.3 |
-| `.venv/bin/python experiments/courbe.py` | 25, 50 et 100 vraies photos par classe (environ 2 h). Lancer `fonds_reels.py` avant : il fournit les points à 300 | 5.4 |
-| `.venv/bin/python experiments/figures_readme.py` | Les figures de ce README. Lancer `fonds_reels.py` avant | 5.2 |
+| `.venv/bin/python experiments/courbe.py` | 25, 50 et 100 vraies photos par classe, et la courbe (environ 2 h). Lancer `fonds_reels.py` avant : il fournit les points à 300 | 5.4 |
+| `.venv/bin/python experiments/figures_readme.py` | Les deux autres figures de ce README. Lancer `fonds_reels.py` avant | 5.2 |
 | `.venv/bin/python experiments/essai_classifier.py` | Petit test du classifieur sur Imagenette | |
 
 Les durées sont celles d'un GPU de portable, branché sur secteur.

@@ -8,7 +8,7 @@ Les 600 synthétiques sont les mêmes pour tous les N (à seed égale). Les rée
 pour que chaque epoch en voie toujours 300 par classe : même nombre de pas sur le réel pour tous.
 N = 300 est déjà fait par experiments/fonds_reels.py (même protocole) : on relit ses résultats.
 
-    .venv/bin/python experiments/courbe.py                  # résultats dans results/courbe/
+    .venv/bin/python experiments/courbe.py    # résultats dans results/courbe/, figure dans figures/
 
 Interrompu ? Relancer la même commande : reprise à la dernière epoch finie.
 """
@@ -101,6 +101,52 @@ def summary(out):
         print(f"{n:>7}  " + "".join(f"{c:>16}" for c in cells) + "   " + "  |  ".join(gaps))
 
 
+def plot(out, save_to):
+    """Gauche : scores moyens. Droite : écart avec `reel` (un point par seed, trait = moyenne)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    ink, grey, grid = "#191919", "#666666", "#e7e7e7"
+    style = {"reel": ("#257de0", "o", "réel seul"),
+             "blanc": ("#f47230", "s", "réel + synthétique mélangés"),
+             "pre": ("#00b894", "^", "synthétique d'abord, puis réel")}
+    table = scores(out)
+    ns = sorted({n for _, n in table})
+    x = np.arange(len(ns))
+    val = {c: np.array([[100 * table[c, n][s] for s in sorted(table["reel", n])] for n in ns])
+           for c in CONDITIONS}                                       # (N, seeds)
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4.6), layout="constrained")
+    for c, (color, marker, label) in style.items():
+        left.plot(x, val[c].mean(1), color=color, marker=marker, ms=8, lw=2, mec="white", mew=1.5,
+                  label=label)
+    right.axhline(0, color=style["reel"][0], lw=2)
+    for c, dx in (("blanc", -0.1), ("pre", 0.1)):
+        color, marker, _ = style[c]
+        gap = val[c] - val["reel"]
+        right.plot(np.repeat(x + dx, gap.shape[1]), gap.ravel(), ls="", color=color, marker=marker,
+                   ms=8, mec="white", mew=1.5)
+        right.hlines(gap.mean(1), x + dx - 0.08, x + dx + 0.08, color=ink, lw=2, zorder=3)
+    left.set_title("Score sur le test réel", loc="left", color=ink)
+    left.set_ylabel("balanced accuracy (%)", color=grey)
+    left.set_ylim(0, 60)
+    right.set_title("Gain ou perte par rapport au réel seul", loc="left", color=ink)
+    right.set_ylabel("points, un symbole par seed, trait = moyenne", color=grey)
+    right.text(len(ns) - 0.55, 0.15, "réel seul", color=grey, ha="right", va="bottom", fontsize=9)
+    for ax in (left, right):
+        ax.set_xticks(x, ns)
+        ax.set_xlim(-0.4, len(ns) - 0.5)
+        ax.set_xlabel("vraies photos par classe", color=grey)
+        ax.grid(axis="y", color=grid, lw=0.8)
+        ax.set_axisbelow(True)
+        ax.tick_params(colors=grey, length=0)
+        ax.spines[["top", "right", "left"]].set_visible(False)
+        ax.spines["bottom"].set_color("#c2c2c2")
+    fig.legend(*left.get_legend_handles_labels(), loc="outside upper left", ncols=3, frameon=False)
+    save_to.parent.mkdir(exist_ok=True)
+    fig.savefig(save_to, dpi=110)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--n-real", type=int, nargs="+", default=[25, 50, 100])
@@ -118,3 +164,4 @@ if __name__ == "__main__":
             for condition in CONDITIONS:
                 run(condition, n_real, seed, args, out, runs, splits)
     summary(out)
+    plot(out, root / "figures" / f"{args.name}.png")
