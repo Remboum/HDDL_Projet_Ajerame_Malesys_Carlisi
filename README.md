@@ -34,3 +34,11 @@ Si votre `.venv` existait déjà : `.venv/bin/python -m pip install -e .` une fo
 Convention du classifieur : les images sont des tenseurs dans [0, 1] et la normalisation
 est faite dans le modèle, ce qui permet de passer directement le modèle à Xplique
 (`xplique.wrappers.TorchWrapper(model, device, is_channel_first=True)`).
+
+### Pipeline d'implémentation
+
+1. **Données (VisDA-C) :** Choix des classes (2 classes visuellement proches en binaire, puis $p$ classes), découpage du set réel en `Real_Train` / `Real_Val` / `Real_Test` (Val et Test gelés), redimensionnement et normalisation identiques pour le réel et le synthétique.
+2. **Classifieur :** Mise en place d'une architecture CNN (extension vers ViT en bonus si le temps le permet).
+3. **Baseline (Réf) :** Calibration de $N$ (pioché dans `Real_Train`) pour atteindre l'accuracy cible (80% en binaire, 50% en $p$ classes).
+4. **Augmentation & Benchmark :** Entraînement avec ajout progressif ($0N$ à $10N$) d'images **synthétiques**, comparé à deux références : la **data augmentation classique** et l'ajout de $0N$ à $10N$ images **réelles** (borne supérieure / Oracle).
+5. **Interprétabilité (Xplique) :** Analyse des cartes d'attribution (ex: Grad-CAM) sur le CNN binaire avant et après ajout de synthétique pour vérifier si le modèle se recentre sur l'objet plutôt que sur le décor.
