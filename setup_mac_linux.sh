@@ -12,6 +12,9 @@ echo "=== 2/4 Python 3.11 et environnement .venv ==="
 
 echo "=== 3/4 PyTorch, TensorFlow 2.15 et Xplique (plusieurs minutes) ==="
 .venv/bin/python -m pip install -r requirements.txt
+# Xplique 2 (Holistic CRAFT) demande TensorFlow >= 2.18 mais marche avec notre 2.15 :
+# --no-deps évite de réinstaller TensorFlow, Keras et NumPy ("pip check" se plaindra, c'est normal)
+.venv/bin/python -m pip install --no-deps xplique==2.0.3
 .venv/bin/python -m pip install -e .   # rend le package hddl importable partout
 
 echo "=== 4/4 Vérification des imports ==="
