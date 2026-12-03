@@ -134,7 +134,22 @@ Pour le modèle entraîné sur réel + synthétique, les vrais vélos et les vé
 
 ![Le concept principal des vrais vélos et celui des vélos synthétiques sont différents](figures/velo_concepts.png)
 
-Pour mesurer ça, on calcule un **recouvrement** entre 0 et 1 : 1 si une classe utilise les mêmes concepts en réel et en synthétique, 0 si elle n'en partage aucun. Pour le vélo, il passe de **0,84** (réel seul) à **0,46** (réel + synthétique), et il baisse sur les 3 seeds.
+**Le recouvrement** mesure si le modèle reconnaît un vrai vélo et un vélo 3D de la même façon. Pour chaque concept, on regarde sa part dans le score « vélo », chez les vrais et chez les synthétiques, et on garde la plus petite des deux : c'est ce qu'ils ont en commun. Avec les chiffres de la figure :
+
+| Concept | Vrais vélos | Vélos synthétiques | Part commune |
+|---|---:|---:|---:|
+| Enchevêtrement de roues et de cadres | 58 % | 11 % | 11 % |
+| Vélo 3D bien net, tout seul | 18 % | 74 % | 18 % |
+| Tous les autres | 24 % | 15 % | 15 % au maximum |
+
+Le recouvrement est la somme des parts communes : ici, 0,44 au maximum. Il vaut 1 si le modèle utilise exactement les mêmes indices en réel et en synthétique, et 0 s'il n'y a rien en commun.
+
+En moyenne sur 3 seeds, pour le vélo :
+
+- **modèle entraîné sur le réel seul : 0,84.** Il regarde à peu près les mêmes choses sur un vrai vélo et sur un vélo 3D ;
+- **modèle entraîné sur réel + synthétique : 0,46.** Il a appris en grande partie deux recettes séparées. Ce qu'il apprend sur les vélos 3D sert donc moins à reconnaître les vrais.
+
+La baisse apparaît sur chacune des 3 seeds : ce n'est probablement pas un hasard de tirage.
 
 ### 5.3 Hypothèse : c'est la faute du fond blanc ?
 
