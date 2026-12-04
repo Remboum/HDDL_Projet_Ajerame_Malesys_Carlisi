@@ -1,9 +1,6 @@
-# Python 3.11, dans .venv (voir setup_mac_linux.sh)
 torch
 torchvision
-tensorflow==2.15.*
-xplique
 numpy
 matplotlib
 pillow
-huggingface_hub
+opencv-python
