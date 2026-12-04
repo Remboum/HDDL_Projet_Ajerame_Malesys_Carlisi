@@ -81,7 +81,7 @@ Les colonnes `horse`, `car` et `truck` donnent l'accuracy de chaque classe sur l
 | Synthétique, puis réel (3D + fond) | 6000 | 73,5 % | 84,2 % | 66,9 % | 69,5 % | 3,8 min | 11,1 min |
 | Synthétique, puis réel (3D + fond) | 9000 | 74,6 % | 85,8 % | 70,9 % | 67,0 % | 3,8 min | 14,6 min |
 
-Les temps ne comptent pas le chargement des images. Ils sont mesurés sur le GPU d'un portable (NVIDIA RTX 500 Ada, 4 Go). Le PC a été sur batterie pendant une partie des étapes 3D à 6000 et 9000 : celles-ci ont pris jusqu'à 15 % de plus.
+Les temps ne comptent pas le chargement des images. Ils sont mesurés sur le GPU d'un portable (NVIDIA RTX 500 Ada, 4 Go). Quelques étapes 3D à 6000 et 9000 ont pris jusqu'à 15 % de plus que prévu, probablement parce que le PC était sur batterie à ce moment-là.
 
 ### Limites
 
@@ -95,6 +95,7 @@ Les temps ne comptent pas le chargement des images. Ils sont mesurés sur le GPU
 python3.11 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ./download_visda.sh            # VisDA dans data/
 .venv/bin/python fonds.py      # télécharge les paysages (525 Mo) et crée les images 3D + fond
+rm -r results                  # pour tout réentraîner : train.py saute les modèles déjà dans results/
 .venv/bin/python train.py      # entraîne tout (environ 3 h sur un GPU de portable)
 .venv/bin/python plot.py       # graphique et tableau
 ```
