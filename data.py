@@ -6,7 +6,7 @@ Attention aux noms des dossiers de VisDA :
     data/synth_fond/  = les mêmes rendus 3D avec une photo en fond (créé par fonds.py)
 """
 import random
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -54,7 +54,7 @@ def load(*groups):
     samples = [(path, label) for group in groups
                for label, name in enumerate(CLASSES) for path in group[name]]
     images = np.empty((len(samples), 3, IMAGE_SIZE, IMAGE_SIZE), np.uint8)
-    with ProcessPoolExecutor(8) as pool:
-        for i, image in enumerate(pool.map(read_image, [path for path, _ in samples], chunksize=100)):
+    with ThreadPoolExecutor(8) as pool:
+        for i, image in enumerate(pool.map(read_image, [path for path, _ in samples])):
             images[i] = image
     return torch.from_numpy(images), torch.tensor([label for _, label in samples])

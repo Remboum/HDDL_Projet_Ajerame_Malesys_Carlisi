@@ -1,12 +1,14 @@
-"""Entraîne la baseline et les 6 méthodes, puis les évalue sur des photos réelles jamais vues.
+"""Entraîne tous les modèles, puis les évalue sur des photos réelles jamais vues (le test).
 
-    baseline            : 3000 photos réelles par classe
-    reel_puis_3d        : la baseline, puis +3000 images 3D par classe, trois fois de suite
-    melange_3d          : réel et 3D mélangés, depuis zéro
-    3d_puis_reel        : 3D depuis zéro, puis fine-tuning sur le réel
-    ..._fond            : les mêmes trois méthodes avec les images 3D + fond
+Les noms des fichiers, et leur nom dans la présentation :
+    baseline              Référence    3000 photos réelles par classe
+    finetune_3d_N         A            la référence, fine-tunée un peu (lr 1e-5, 5 epochs) avec N images 3D par classe (10 à 1000)
+    melange_3d_N          B            réel et N images 3D par classe mélangés, depuis zéro
+    phase1_3d_N + 3d_puis_reel_N   C   N images 3D depuis zéro (phase1), puis fine-tuning sur les 3000 photos réelles
+    reel_puis_3d_N        ancien A     la référence, puis +3000 images 3D par classe, trois fois de suite (annexe)
+    ..._3d_fond_...                    les mêmes, avec les images 3D + fond
 
-    .venv/bin/python train.py      # un fichier par modèle dans results/
+    .venv/bin/python train.py      # un fichier par modèle dans results/, les poids dans runs/
 
 Interrompu ? Relancer la même commande : les modèles finis ne sont pas refaits.
 """
@@ -27,6 +29,8 @@ import data
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 SEED, BATCH = 0, 64
 LR, LR_FINETUNE = 1e-3, 1e-4  # depuis zéro / à partir d'un modèle déjà entraîné
+LR_SMALL, EPOCHS_SMALL = 1e-5, 5  # fine-tuning léger : on ajuste un peu le modèle réel...
+FEW = (10, 25, 50, 100, 1000)     # ... avec quelques images synthétiques par classe
 
 
 def new_model():
@@ -88,7 +92,7 @@ def main(epochs, out, runs):
     runs.mkdir(parents=True, exist_ok=True)
     val, test = data.load(data.real_paths("val")), data.load(data.real_paths("test"))
 
-    def step(name, train_set, start=None, test_it=True, **options):
+    def step(name, train_set, start=None, lr=None, n_epochs=None, **options):
         """Une étape : entraîne à partir du modèle `start` (None = zéro), évalue, enregistre."""
         result_file = out / f"{name}.json"
         if result_file.is_file():
@@ -98,14 +102,13 @@ def main(epochs, out, runs):
         if start:
             model.load_state_dict(torch.load(runs / f"{start}.pt", map_location=DEVICE))
             total = json.loads((out / f"{start}.json").read_text())["total_seconds"]
-        model, seconds, history = fit(model, train_set, val, epochs,
-                                      LR_FINETUNE if start else LR, **options)
+        model, seconds, history = fit(model, train_set, val, n_epochs or epochs,
+                                      lr or (LR_FINETUNE if start else LR), **options)
         result = {"name": name, "start": start, "n_images": len(train_set[1]), "val": history,
                   "seconds": seconds, "total_seconds": total + seconds}  # total = depuis zéro
-        if test_it:
-            matrix = confusion(model, *test)
-            result |= {"test_accuracy": accuracy(matrix), "confusion": matrix.tolist()}
-            print(f"  test {result['test_accuracy']:.3f}, {seconds / 60:.1f} min", flush=True)
+        matrix = confusion(model, *test)
+        result |= {"test_accuracy": accuracy(matrix), "confusion": matrix.tolist()}
+        print(f"  test {result['test_accuracy']:.3f}, {seconds / 60:.1f} min", flush=True)
         torch.save(model.state_dict(), runs / f"{name}.pt")
         result_file.write_text(json.dumps(result))
         return name
@@ -126,8 +129,11 @@ def main(epochs, out, runs):
             previous = step(f"reel_puis_{kind}_{n}", part(end - data.STEP * n_classes, end), start=previous)
             step(f"melange_{kind}_{n}", part(0, end))
             # phase 1 : dernière epoch gardée, pour que le réel ne serve qu'en phase 2
-            first = step(f"phase1_{kind}_{n}", part(n_real, end), test_it=False, keep_best=False)
+            first = step(f"phase1_{kind}_{n}", part(n_real, end), keep_best=False)
             step(f"{kind}_puis_reel_{n}", real, start=first)
+        # fine-tuning léger : le modèle réel, ajusté un peu avec n images synthétiques par classe (chaque n part du modèle réel)
+        for n in FEW:
+            step(f"finetune_{kind}_{n}", data.load(data.synth_paths(kind, 0, n)), start="baseline", lr=LR_SMALL, n_epochs=EPOCHS_SMALL)
 
     for kind in ("3d", "3d_fond"):
         methods(kind)

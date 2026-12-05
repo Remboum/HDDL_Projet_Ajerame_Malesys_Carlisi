@@ -4,3 +4,7 @@ numpy
 matplotlib
 pillow
 opencv-python
+# pour concepts.py
+tensorflow==2.15.*
+xplique
+scikit-learn
