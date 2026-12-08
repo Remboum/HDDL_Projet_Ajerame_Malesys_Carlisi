@@ -26,12 +26,23 @@ from torchvision import models, transforms
 
 import data
 
-DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-SEED, BATCH = 0, 64
-LR, LR_FINETUNE = 1e-3, 1e-4  # depuis zéro / à partir d'un modèle déjà entraîné
-LR_SMALL, EPOCHS_SMALL = 1e-5, 5  # fine-tuning léger : on ajuste un peu le modèle réel...
-FEW = (10, 25, 50, 100, 1000)     # ... avec quelques images synthétiques par classe
 
+# ---------- Paramètres ----------
+
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+SEED = 0
+BATCH = 64
+
+LR = 1e-3           # entraînement depuis zéro
+LR_FINETUNE = 1e-4  # à partir d'un modèle déjà entraîné
+
+# Fine-tuning léger (méthode A) : on ajuste un peu le modèle réel...
+LR_SMALL = 1e-5
+EPOCHS_SMALL = 5
+FEW = (10, 25, 50, 100, 1000)  # ... avec quelques images synthétiques par classe
+
+
+# ---------- Modèle ----------
 
 def new_model():
     """ResNet-18 depuis zéro, toujours avec les mêmes poids de départ."""
@@ -39,21 +50,30 @@ def new_model():
     np.random.seed(SEED)
     torch.manual_seed(SEED)
     normalize = transforms.Normalize((0.485, 0.456, 0.406), (0.229, 0.224, 0.225))
-    return nn.Sequential(normalize, models.resnet18(num_classes=len(data.CLASSES))).to(DEVICE)
+    resnet = models.resnet18(num_classes=len(data.CLASSES))
+    return nn.Sequential(normalize, resnet).to(DEVICE)
 
+
+# ---------- Évaluation ----------
 
 def batches(images, labels, order):
+    """Lots d'images dans l'ordre `order`, envoyés sur DEVICE, pixels ramenés dans [0, 1]."""
     for idx in order.split(BATCH):
-        yield images[idx].to(DEVICE).float() / 255, labels[idx].to(DEVICE)
+        x = images[idx].to(DEVICE).float() / 255
+        y = labels[idx].to(DEVICE)
+        yield x, y
 
 
 @torch.no_grad()
 def confusion(model, images, labels):
     """Matrice de confusion : lignes = vraie classe, colonnes = classe prédite."""
     model.eval()
-    matrix = torch.zeros(len(data.CLASSES), len(data.CLASSES), dtype=int)
-    for x, y in batches(images, labels, torch.arange(len(labels))):
-        for true, predicted in zip(y.tolist(), model(x).argmax(1).tolist()):
+    n_classes = len(data.CLASSES)
+    matrix = torch.zeros(n_classes, n_classes, dtype=int)
+    in_order = torch.arange(len(labels))
+    for x, y in batches(images, labels, in_order):
+        predictions = model(x).argmax(1)
+        for true, predicted in zip(y.tolist(), predictions.tolist()):
             matrix[true, predicted] += 1
     return matrix
 
@@ -62,6 +82,8 @@ def accuracy(matrix):
     return (matrix.trace() / matrix.sum()).item()
 
 
+# ---------- Entraînement ----------
+
 def fit(model, train_set, val_set, epochs, lr, keep_best=True):
     """Entraîne `model`. Renvoie (modèle, temps en secondes, accuracy de validation par epoch).
 
@@ -69,75 +91,141 @@ def fit(model, train_set, val_set, epochs, lr, keep_best=True):
     """
     images, labels = train_set
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
-    history, best = [], None
+    history = []
+    best = None
     start = time.perf_counter()
+
     for epoch in range(epochs):
         model.train()
-        for x, y in batches(images, labels, torch.randperm(len(labels))):
+        random_order = torch.randperm(len(labels))
+        for x, y in batches(images, labels, random_order):
             loss = nn.functional.cross_entropy(model(x), y)
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
+
         history.append(accuracy(confusion(model, *val_set)))
         if keep_best and history[-1] == max(history):
             best = copy.deepcopy(model.state_dict())
         print(f"  epoch {epoch + 1}/{epochs}  validation {history[-1]:.3f}", flush=True)
+
     if keep_best:
         model.load_state_dict(best)
-    return model, time.perf_counter() - start, history
+    seconds = time.perf_counter() - start
+    return model, seconds, history
 
 
-def main(epochs, out, runs):
-    out.mkdir(parents=True, exist_ok=True)
-    runs.mkdir(parents=True, exist_ok=True)
-    val, test = data.load(data.real_paths("val")), data.load(data.real_paths("test"))
+# ---------- Une étape : entraîner, évaluer, enregistrer ----------
 
-    def step(name, train_set, start=None, lr=None, n_epochs=None, **options):
-        """Une étape : entraîne à partir du modèle `start` (None = zéro), évalue, enregistre."""
-        result_file = out / f"{name}.json"
+class Steps:
+    """Lance les étapes une par une. Une étape déjà faite (son fichier existe) n'est pas refaite."""
+
+    def __init__(self, epochs, out, runs):
+        self.epochs = epochs  # nombre d'epochs par défaut d'une étape
+        self.out = out        # dossier des résultats (.json)
+        self.runs = runs      # dossier des poids (.pt)
+        out.mkdir(parents=True, exist_ok=True)
+        runs.mkdir(parents=True, exist_ok=True)
+        self.val = data.load(data.real_paths("val"))
+        self.test = data.load(data.real_paths("test"))
+
+    def run(self, name, train_set, start=None, lr=None, n_epochs=None, keep_best=True):
+        """Entraîne à partir du modèle `start` (None = depuis zéro), évalue sur le test, enregistre.
+
+        Renvoie `name`, pour pouvoir enchaîner : l'étape suivante peut partir de ce modèle.
+        """
+        result_file = self.out / f"{name}.json"
         if result_file.is_file():
             return name
-        print(f"=== {name} : {len(train_set[1])} images, départ : {start or 'zéro'}", flush=True)
-        model, total = new_model(), 0
+
+        n_images = len(train_set[1])
+        print(f"=== {name} : {n_images} images, départ : {start or 'zéro'}", flush=True)
+
+        # Point de départ : zéro, ou un modèle déjà entraîné
+        model = new_model()
+        previous_seconds = 0
         if start:
-            model.load_state_dict(torch.load(runs / f"{start}.pt", map_location=DEVICE))
-            total = json.loads((out / f"{start}.json").read_text())["total_seconds"]
-        model, seconds, history = fit(model, train_set, val, n_epochs or epochs,
-                                      lr or (LR_FINETUNE if start else LR), **options)
-        result = {"name": name, "start": start, "n_images": len(train_set[1]), "val": history,
-                  "seconds": seconds, "total_seconds": total + seconds}  # total = depuis zéro
-        matrix = confusion(model, *test)
-        result |= {"test_accuracy": accuracy(matrix), "confusion": matrix.tolist()}
+            model.load_state_dict(torch.load(self.runs / f"{start}.pt", map_location=DEVICE))
+            previous = json.loads((self.out / f"{start}.json").read_text())
+            previous_seconds = previous["total_seconds"]
+
+        # Valeurs par défaut : epochs de la ligne de commande, lr selon le point de départ
+        if not n_epochs:
+            n_epochs = self.epochs
+        if not lr:
+            lr = LR_FINETUNE if start else LR
+
+        model, seconds, history = fit(model, train_set, self.val, n_epochs, lr, keep_best=keep_best)
+
+        result = {
+            "name": name,
+            "start": start,
+            "n_images": n_images,
+            "val": history,
+            "seconds": seconds,
+            "total_seconds": previous_seconds + seconds,  # depuis zéro, étapes précédentes comprises
+        }
+        matrix = confusion(model, *self.test)
+        result["test_accuracy"] = accuracy(matrix)
+        result["confusion"] = matrix.tolist()
         print(f"  test {result['test_accuracy']:.3f}, {seconds / 60:.1f} min", flush=True)
-        torch.save(model.state_dict(), runs / f"{name}.pt")
+
+        torch.save(model.state_dict(), self.runs / f"{name}.pt")
         result_file.write_text(json.dumps(result))
         return name
 
-    n_real, n_classes = data.N_REAL * len(data.CLASSES), len(data.CLASSES)
 
-    def methods(kind):
-        """Les trois méthodes pour un type de synthétique."""
-        # un seul tableau : [réel | 3D n° 0-3000 | 3D n° 3000-6000 | 3D n° 6000-9000]
-        packs = [data.synth_paths(kind, n - data.STEP, n) for n in data.LEVELS]
-        images, labels = data.load(data.real_paths("train"), *packs)
-        part = lambda start, stop: (images[start:stop], labels[start:stop])
-        real = part(0, n_real)
+# ---------- Toutes les expériences ----------
 
-        previous = step("baseline", real)  # la même pour les deux types : entraînée une seule fois
-        for n in data.LEVELS:
-            end = n_real + n * n_classes
-            previous = step(f"reel_puis_{kind}_{n}", part(end - data.STEP * n_classes, end), start=previous)
-            step(f"melange_{kind}_{n}", part(0, end))
-            # phase 1 : dernière epoch gardée, pour que le réel ne serve qu'en phase 2
-            first = step(f"phase1_{kind}_{n}", part(n_real, end), keep_best=False)
-            step(f"{kind}_puis_reel_{n}", real, start=first)
-        # fine-tuning léger : le modèle réel, ajusté un peu avec n images synthétiques par classe (chaque n part du modèle réel)
-        for n in FEW:
-            step(f"finetune_{kind}_{n}", data.load(data.synth_paths(kind, 0, n)), start="baseline", lr=LR_SMALL, n_epochs=EPOCHS_SMALL)
+def all_methods(steps, kind):
+    """Toutes les méthodes pour un type de synthétique (kind = "3d" ou "3d_fond")."""
+    n_classes = len(data.CLASSES)
+    n_real = data.N_REAL * n_classes   # nombre total de photos réelles d'entraînement
+    pack_size = data.STEP * n_classes  # nombre total d'images d'un palier synthétique
 
+    # Tout est chargé dans un seul tableau : [réel | 3D n° 0-3000 | 3D n° 3000-6000 | 3D n° 6000-9000]
+    packs = [data.synth_paths(kind, n - data.STEP, n) for n in data.LEVELS]
+    images, labels = data.load(data.real_paths("train"), *packs)
+
+    def part(start, stop):
+        return images[start:stop], labels[start:stop]
+
+    real = part(0, n_real)
+
+    # Référence : la même pour les deux types, donc entraînée une seule fois
+    previous = steps.run("baseline", real)
+
+    for n in data.LEVELS:
+        end = n_real + n * n_classes  # fin du palier n dans le tableau
+
+        # Ancien A : on repart de l'étape précédente, avec les 3000 nouvelles images 3D par classe
+        new_pack = part(end - pack_size, end)
+        previous = steps.run(f"reel_puis_{kind}_{n}", new_pack, start=previous)
+
+        # B : réel + n images 3D par classe, mélangés, depuis zéro
+        steps.run(f"melange_{kind}_{n}", part(0, end))
+
+        # C, phase 1 : n images 3D seules, depuis zéro.
+        # On garde la dernière epoch, pour que le réel ne serve qu'en phase 2.
+        phase1 = steps.run(f"phase1_{kind}_{n}", part(n_real, end), keep_best=False)
+
+        # C, phase 2 : fine-tuning sur le réel
+        steps.run(f"{kind}_puis_reel_{n}", real, start=phase1)
+
+    # A, fine-tuning léger : le modèle réel, ajusté un peu avec n images synthétiques par classe.
+    # Chaque n repart du modèle réel.
+    for n in FEW:
+        few_images = data.load(data.synth_paths(kind, 0, n))
+        steps.run(f"finetune_{kind}_{n}", few_images, start="baseline", lr=LR_SMALL, n_epochs=EPOCHS_SMALL)
+
+
+def main(epochs, out, runs):
+    steps = Steps(epochs, out, runs)
     for kind in ("3d", "3d_fond"):
-        methods(kind)
+        all_methods(steps, kind)
 
+
+# ---------- Programme principal ----------
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
